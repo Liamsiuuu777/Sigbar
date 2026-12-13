@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIGBAR - Prototipo funcional</title>
+<style>
+  :root{
+    --bg:#f4f1ec; --card:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e3dfd8;
+    --brand:#1F3A5F; --accent:#B5651D; --ok:#2e7d5b; --warn:#c98a0b; --bad:#b3372f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+  button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:8px 14px;background:var(--brand);color:#fff}
+  button.sec{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+  button.ok{background:var(--ok)} button.bad{background:var(--bad)} button.acc{background:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  header{background:var(--brand);color:#fff;display:flex;align-items:center;gap:16px;padding:10px 20px;flex-wrap:wrap}
+  header h1{font-size:20px;margin:0;letter-spacing:.5px}
+  header .who{margin-left:auto;font-size:13px;opacity:.9}
+  nav{display:flex;gap:6px;flex-wrap:wrap}
+  nav button{background:transparent;border:1px solid rgba(255,255,255,.35);padding:6px 12px}
+  nav button.on{background:#fff;color:var(--brand)}
+  main{padding:18px 20px;max-width:1280px;margin:0 auto}
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:340px 1fr} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+  @media(max-width:900px){.g2,.g3,.g4{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{margin:0 0 10px;font-size:16px}
+  .muted{color:var(--muted);font-size:13px}
+  .mesas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .mesa{padding:14px 6px;text-align:center;border-radius:10px;border:2px solid var(--line);background:#fff;color:var(--ink)}
+  .mesa.ocupada{border-color:var(--accent);background:#fbefe3}
+  .mesa.sel{outline:3px solid var(--brand)}
+  .prods{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .prod{background:#f8f6f2;color:var(--ink);border:1px solid var(--line);text-align:left;padding:10px}
+  .prod b{display:block}.prod small{color:var(--muted)}
+  .prod.sin{opacity:.45}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+  td.r,th.r{text-align:right}
+  .badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;color:#fff}
+  .b-ok{background:var(--ok)}.b-warn{background:var(--warn)}.b-bad{background:var(--bad)}.b-info{background:#2E6F95}
+  .kpi{font-size:26px;font-weight:700}
+  .bar{height:14px;background:var(--accent);border-radius:4px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .total{font-size:22px;font-weight:700;text-align:right;margin:10px 0}
+  .login{max-width:380px;margin:80px auto}
+  .toast{position:fixed;bottom:18px;right:18px;background:#1d2433;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;max-width:340px}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:40}
+  .modal{background:#fff;border-radius:12px;padding:20px;width:min(420px,92vw)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   SIGBAR - Prototipo funcional (HTML + JavaScript puro)
+   Persistencia: localStorage del navegador. Sin dependencias.
+   ============================================================ */
+const KEY = "sigbar_v1";
+const COP = n => "$" + Math.round(n).toLocaleString("es-CO");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = s => document.querySelector(s);
+
+/* ---------- Datos semilla ---------- */
+function seed(){
+  const insumos = [
+    {id:"ron",   nombre:"Ron añejo",        unidad:"ml",  stock:3000, min:1000, costo:55,  prov:"p1"},
+    {id:"vodka", nombre:"Vodka",            unidad:"ml",  stock:2500, min:1000, costo:50,  prov:"p1"},
+    {id:"ginebra",nombre:"Ginebra",         unidad:"ml",  stock:1800, min:800,  costo:70,  prov:"p1"},
+    {id:"cerveza",nombre:"Cerveza (botella)",unidad:"und",stock:48,   min:24,   costo:2200,prov:"p2"},
+    {id:"limon", nombre:"Limón",            unidad:"und", stock:40,   min:20,   costo:300, prov:"p3"},
+    {id:"azucar",nombre:"Azúcar",           unidad:"g",   stock:2000, min:500,  costo:4,   prov:"p3"},
+    {id:"menta", nombre:"Menta",            unidad:"g",   stock:150,  min:60,   costo:30,  prov:"p3"},
+    {id:"tonica",nombre:"Agua tónica",      unidad:"ml",  stock:6000, min:2000, costo:6,   prov:"p2"},
+    {id:"hamb",  nombre:"Carne de hamburguesa",unidad:"und",stock:30, min:12,   costo:4500,prov:"p4"},
+    {id:"pan",   nombre:"Pan de hamburguesa",unidad:"und",stock:30,  min:12,   costo:1200,prov:"p4"},
+    {id:"papa",  nombre:"Papa",             unidad:"g",   stock:8000, min:3000, costo:4,   prov:"p3"},
+    {id:"queso", nombre:"Queso",            unidad:"g",   stock:1500, min:500,  costo:25,  prov:"p4"},
+  ];
+  const productos = [
+    {id:"mojito", nombre:"Mojito",        cat:"Barra",  precio:24000, est:"Barra",  receta:[["ron",60],["limon",1],["azucar",15],["menta",8],["tonica",60]]},
+    {id:"ginton", nombre:"Gin tonic",     cat:"Barra",  precio:26000, est:"Barra",  receta:[["ginebra",60],["tonica",150],["limon",1]]},
+    {id:"vodlim", nombre:"Vodka limón",   cat:"Barra",  precio:22000, est:"Barra",  receta:[["vodka",60],["limon",1],["azucar",10]]},
+    {id:"cuba",   nombre:"Cuba libre",    cat:"Barra",  precio:20000, est:"Barra",  receta:[["ron",60],["limon",1],["tonica",120]]},
+    {id:"cerv",   nombre:"Cerveza",       cat:"Barra",  precio:9000,  est:"Barra",  receta:[["cerveza",1]]},
+    {id:"hamb",   nombre:"Hamburguesa",   cat:"Cocina", precio:28000, est:"Cocina", receta:[["hamb",1],["pan",1],["queso",30]]},
+    {id:"papas",  nombre:"Papas fritas",  cat:"Cocina", precio:12000, est:"Cocina", receta:[["papa",250]]},
+  ];
+  const proveedores = [
+    {id:"p1", nombre:"Licores del Valle", tel:"604 555 0101"},
+    {id:"p2", nombre:"Distribuidora Central", tel:"604 555 0102"},
+    {id:"p3", nombre:"Plaza de Mercado Mayorista", tel:"604 555 0103"},
+    {id:"p4", nombre:"Carnes y Panes S.A.S.", tel:"604 555 0104"},
+  ];
+  const usuarios = [
+    {id:"u1", nombre:"Liam",   rol:"Administrador"},
+    {id:"u2", nombre:"Carlos", rol:"Mesero"},
+    {id:"u3", nombre:"Laura",  rol:"Cajero"},
+  ];
+  const mesas = {}; for(let i=1;i<=8;i++) mesas["Mesa "+i]=[]; mesas["Barra"]=[];
+  const db = {insumos,productos,proveedores,usuarios,mesas,comandas:[],ventas:[],mermas:[],ordenes:[],cierres:[],seq:{venta:0,orden:0,comanda:0}};
+  // Ventas históricas de demostración (descuentan inventario como una venta real)
+  const demo = [["mojito",3,"Tarjeta"],["cerv",6,"Efectivo"],["hamb",2,"Efectivo"],["ginton",2,"Transferencia"],["papas",2,"Efectivo"],["cuba",4,"Tarjeta"],["hamb",1,"Tarjeta"],["mojito",2,"Efectivo"]];
+  demo.forEach(([pid,q,medio])=>registrarVenta(db,"Mesa 1",[{pid,qty:q}],medio,"Carlos",true));
+  return db;
+}
+
+/* ---------- Lógica de negocio ---------- */
+function prod(db,id){return db.productos.find(p=>p.id===id)}
+function ins(db,id){return db.insumos.find(i=>i.id===id)}
+function disponibilidad(db,pid,qty=1){            // ¿alcanza el inventario para la receta?
+  const p=prod(db,pid);
+  return p.receta.every(([i,c])=>ins(db,i).stock>=c*qty);
+}
+function costoProducto(db,pid){return prod(db,pid).receta.reduce((s,[i,c])=>s+ins(db,i).costo*c,0)}
+function descontar(db,items){
+  items.forEach(it=>prod(db,it.pid).receta.forEach(([i,c])=>{ins(db,i).stock-=c*it.qty;}));
+}
+function registrarVenta(db,mesa,items,medio,usuario,sinDescuento){
+  if(!sinDescuento) {/* el descuento ya se hizo al enviar la comanda */}
+  else descontar(db,items);
+  const total=items.reduce((s,it)=>s+prod(db,it.pid).precio*it.qty,0);
+  const costo=items.reduce((s,it)=>s+costoProducto(db,it.pid)*it.qty,0);
+  const v={id:++db.seq.venta,fecha:new Date().toISOString(),mesa,items:items.map(i=>({...i})),total,costo,medio,usuario,cerrada:false};
+  db.ventas.push(v); return v;
+}
+function stockBajo(db){return db.insumos.filter(i=>i.stock<=i.min)}
+
+/* ---------- Estado ---------- */
+let db = JSON.parse(localStorage.getItem(KEY)||"null") || seed();
+let sesion = null, vista = "ventas", mesaSel = "Mesa 1";
+function guardar(){localStorage.setItem(KEY,JSON.stringify(db))}
+function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.remove("hidden");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.add("hidden"),2800)}
+function permisos(rol){
+  return {Administrador:["ventas","inventario","compras","reportes","caja"],
+          Mesero:["ventas"], Cajero:["ventas","caja"]}[rol];
+}
+
+/* ---------- Render ---------- */
+function render(){
+  const app=$("#app");
+  if(!sesion){app.innerHTML=loginHTML();return}
+  const tabs=permisos(sesion.rol); if(!tabs.includes(vista)) vista=tabs[0];
+  const names={ventas:"Ventas y comandas",inventario:"Inventario",compras:"Compras",reportes:"Reportes",caja:"Cierre de caja"};
+  const bajos=stockBajo(db).length;
+  app.innerHTML=`
+  <header>
+    <h1>SIGBAR</h1>
+    <nav>${tabs.map(t=>`<button data-nav="${t}" class="${t===vista?"on":""}">${names[t]}${t==="compras"&&bajos?` (${bajos})`:""}</button>`).join("")}</nav>
+    <div class="who">${esc(sesion.nombre)} · ${esc(sesion.rol)} <button class="sec" style="padding:3px 10px;margin-left:8px;background:transparent;color:#fff;border-color:#fff" data-act="salir">Salir</button></div>
+  </header>
+  <main>${({ventas:vVentas,inventario:vInventario,compras:vCompras,reportes:vReportes,caja:vCaja})[vista]()}</main>`;
+}
+function loginHTML(){
+  return `<div class="card login"><h2 style="font-size:22px">SIGBAR</h2>
+  <p class="muted">Sistema Integral de Gestión para Bares y Restaurantes · Prototipo funcional</p>
+  <label class="muted">Usuario</label><br>
+  <select id="usr" style="width:100%;margin:4px 0 12px">${db.usuarios.map(u=>`<option value="${u.id}">${esc(u.nombre)} — ${esc(u.rol)}</option>`).join("")}</select>
+  <label class="muted">PIN (demo: 1234)</label><br>
+  <input id="pin" type="password" style="width:100%;margin:4px 0 14px" placeholder="PIN">
+  <button style="width:100%" data-act="login">Ingresar</button>
+  <button class="sec" style="width:100%;margin-top:8px" data-act="reset">Restablecer datos de demostración</button></div>`;
+}
+
+/* ----- Ventas ----- */
+function vVentas(){
+  const items=db.mesas[mesaSel];
+  const total=items.reduce((s,it)=>s+prod(db,it.pid).precio*it.qty,0);
+  const pendientes=items.some(i=>!i.enviado);
+  const puedeCobrar=sesion.rol!=="Mesero";
+  const cola=db.comandas.filter(c=>!c.listo);
+  return `<div class="grid g2">
+  <div class="card"><h2>Mesas</h2>
+    <div class="mesas">${Object.keys(db.mesas).map(m=>`<button class="mesa ${db.mesas[m].length?"ocupada":""} ${m===mesaSel?"sel":""}" data-mesa="${m}"><b>${m}</b><br><small>${db.mesas[m].length?db.mesas[m].reduce((s,i)=>s+i.qty,0)+" ítems":"Libre"}</small></button>`).join("")}</div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Cuenta — ${mesaSel}</h2>
+      ${items.length?`<table><tr><th>Producto</th><th class="r">Cant.</th><th class="r">Subtotal</th><th>Estado</th><th></th></tr>
+      ${items.map((it,ix)=>`<tr><td>${esc(prod(db,it.pid).nombre)}</td><td class="r">${it.qty}</td><td class="r">${COP(prod(db,it.pid).precio*it.qty)}</td>
+        <td>${it.enviado?'<span class="badge b-info">Enviado</span>':'<span class="badge b-warn">Pendiente</span>'}</td>
+        <td>${it.enviado?"":`<button class="sec" data-quitar="${ix}" style="padding:2px 8px">Quitar</button>`}</td></tr>`).join("")}</table>`
+      :'<p class="muted">Sin pedidos. Seleccione productos del menú.</p>'}
+      <div class="total">Total: ${COP(total)}</div>
+      <div class="row" style="justify-content:flex-end">
+        <button class="acc" data-act="enviar" ${pendientes?"":"disabled"}>Enviar comanda</button>
+        ${puedeCobrar?`<button class="ok" data-act="cobrar" ${items.length&&!pendientes?"":"disabled"}>Cobrar</button>`:'<span class="muted">El cobro lo realiza el cajero</span>'}
+      </div>
+    </div>
+    <div class="card"><h2>Menú</h2><div class="prods">
+      ${db.productos.map(p=>{const ok=disponibilidad(db,p.id);return `<button class="prod ${ok?"":"sin"}" data-add="${p.id}" ${ok?"":"disabled"}><b>${esc(p.nombre)}</b><small>${COP(p.precio)} · ${p.est}${ok?"":" · Agotado"}</small></button>`}).join("")}
+    </div></div>
+    <div class="card"><h2>Cola de comandas (barra y cocina)</h2>
+      ${cola.length?`<table><tr><th>#</th><th>Mesa</th><th>Estación</th><th>Detalle</th><th></th></tr>
+      ${cola.map(c=>`<tr><td>${c.id}</td><td>${c.mesa}</td><td>${c.est}</td><td>${c.items.map(i=>i.qty+"× "+esc(prod(db,i.pid).nombre)).join(", ")}</td><td><button class="ok" data-listo="${c.id}" style="padding:3px 10px">Listo</button></td></tr>`).join("")}</table>`
+      :'<p class="muted">No hay comandas pendientes.</p>'}
+    </div>
+  </div></div>`;
+}
+
+/* ----- Inventario ----- */
+function vInventario(){
+  return `<div class="grid">
+  <div class="card"><h2>Inventario de insumos y licores</h2>
+  <table><tr><th>Insumo</th><th class="r">Existencias</th><th class="r">Mínimo</th><th>Estado</th><th class="r">Costo unit.</th><th>Acciones</th></tr>
+  ${db.insumos.map(i=>{const est=i.stock<=0?'<span class="badge b-bad">Agotado</span>':i.stock<=i.min?'<span class="badge b-warn">Stock bajo</span>':'<span class="badge b-ok">OK</span>';
+    return `<tr><td>${esc(i.nombre)}</td><td class="r">${i.stock.toLocaleString("es-CO")} ${i.unidad}</td><td class="r">${i.min.toLocaleString("es-CO")}</td><td>${est}</td><td class="r">${COP(i.costo)}</td>
+    <td><button class="sec" data-conteo="${i.id}" style="padding:3px 9px">Conteo</button> <button class="sec" data-merma="${i.id}" style="padding:3px 9px">Merma</button></td></tr>`}).join("")}</table></div>
+  <div class="card"><h2>Recetas (consumo por preparación)</h2>
+  <table><tr><th>Producto</th><th>Ingredientes</th><th class="r">Costo</th><th class="r">Precio</th><th class="r">Margen</th></tr>
+  ${db.productos.map(p=>{const c=costoProducto(db,p.id);return `<tr><td>${esc(p.nombre)}</td><td>${p.receta.map(([i,q])=>q+" "+ins(db,i).unidad+" "+esc(ins(db,i).nombre)).join(", ")}</td><td class="r">${COP(c)}</td><td class="r">${COP(p.precio)}</td><td class="r">${Math.round((1-c/p.precio)*100)}%</td></tr>`}).join("")}</table></div>
+  <div class="card"><h2>Mermas y ajustes registrados</h2>
+  ${db.mermas.length?`<table><tr><th>Fecha</th><th>Insumo</th><th class="r">Cantidad</th><th>Motivo</th><th>Usuario</th></tr>
+  ${db.mermas.slice().reverse().map(m=>`<tr><td>${new Date(m.fecha).toLocaleString("es-CO")}</td><td>${esc(ins(db,m.ins).nombre)}</td><td class="r">${m.qty} ${ins(db,m.ins).unidad}</td><td>${esc(m.motivo)}</td><td>${esc(m.usuario)}</td></tr>`).join("")}</table>`:'<p class="muted">Aún no hay mermas registradas.</p>'}</div>
+  </div>`;
+}
+
+/* ----- Compras ----- */
+function sugerencias(){
+  const g={}; stockBajo(db).forEach(i=>{(g[i.prov]=g[i.prov]||[]).push({ins:i.id,qty:Math.max(i.min*2-i.stock,i.min)})}); return g;
+}
+function vCompras(){
+  const sug=sugerencias(), provs=Object.keys(sug);
+  return `<div class="grid g2" style="grid-template-columns:1fr 1fr">
+  <div class="card"><h2>Sugerencias de compra (stock bajo)</h2>
+  ${provs.length?provs.map(pid=>{const p=db.proveedores.find(x=>x.id===pid);return `<div style="margin-bottom:12px"><b>${esc(p.nombre)}</b> <span class="muted">${p.tel}</span>
+    <table>${sug[pid].map(s=>`<tr><td>${esc(ins(db,s.ins).nombre)}</td><td class="r">${s.qty.toLocaleString("es-CO")} ${ins(db,s.ins).unidad}</td><td class="r">${COP(s.qty*ins(db,s.ins).costo)}</td></tr>`).join("")}</table>
+    <button class="acc" data-oc="${pid}" style="margin-top:6px">Generar orden de compra</button></div>`}).join(""):'<p class="muted">Todos los insumos están por encima del mínimo.</p>'}</div>
+  <div class="card"><h2>Órdenes de compra</h2>
+  ${db.ordenes.length?`<table><tr><th>#</th><th>Proveedor</th><th class="r">Total</th><th>Estado</th><th></th></tr>
+  ${db.ordenes.slice().reverse().map(o=>`<tr><td>${o.id}</td><td>${esc(db.proveedores.find(x=>x.id===o.prov).nombre)}</td><td class="r">${COP(o.total)}</td><td>${o.estado==="Recibida"?'<span class="badge b-ok">Recibida</span>':'<span class="badge b-warn">Pendiente</span>'}</td>
+  <td>${o.estado==="Pendiente"?`<button class="ok" data-recibir="${o.id}" style="padding:3px 10px">Recibir</button>`:""}</td></tr>`).join("")}</table>`:'<p class="muted">No hay órdenes generadas.</p>'}</div></div>`;
+}
+
+/* ----- Reportes ----- */
+function vReportes(){
+  const V=db.ventas, tot=V.reduce((s,v)=>s+v.total,0), costo=V.reduce((s,v)=>s+v.costo,0);
+  const porProd={}; V.forEach(v=>v.items.forEach(i=>{porProd[i.pid]=(porProd[i.pid]||0)+i.qty}));
+  const top=Object.entries(porProd).sort((a,b)=>b[1]-a[1]); const max=top.length?top[0][1]:1;
+  const porMedio={}; V.forEach(v=>{porMedio[v.medio]=(porMedio[v.medio]||0)+v.total});
+  const merma=db.mermas.reduce((s,m)=>s+Math.abs(m.qty)*ins(db,m.ins).costo,0);
+  return `<div class="grid">
+  <div class="grid g4">
+    <div class="card"><div class="muted">Ventas totales</div><div class="kpi">${COP(tot)}</div></div>
+    <div class="card"><div class="muted">Número de ventas</div><div class="kpi">${V.length}</div></div>
+    <div class="card"><div class="muted">Ticket promedio</div><div class="kpi">${COP(V.length?tot/V.length:0)}</div></div>
+    <div class="card"><div class="muted">Margen bruto</div><div class="kpi">${tot?Math.round((1-costo/tot)*100):0}%</div></div>
+  </div>
+  <div class="grid" style="grid-template-columns:1.4fr 1fr">
+    <div class="card"><h2>Productos más vendidos</h2>
+      ${top.map(([pid,q])=>`<div class="row" style="margin:6px 0"><div style="width:130px">${esc(prod(db,pid).nombre)}</div><div style="flex:1"><div class="bar" style="width:${q/max*100}%"></div></div><div style="width:40px;text-align:right">${q}</div></div>`).join("")||'<p class="muted">Sin ventas.</p>'}</div>
+    <div class="card"><h2>Ventas por medio de pago</h2>
+      <table>${Object.entries(porMedio).map(([m,v])=>`<tr><td>${m}</td><td class="r">${COP(v)}</td></tr>`).join("")}</table>
+      <h2 style="margin-top:16px">Pérdidas por mermas</h2><div class="kpi">${COP(merma)}</div>
+      <h2 style="margin-top:16px">Insumos con stock bajo</h2><div class="kpi">${stockBajo(db).length}</div></div>
+  </div></div>`;
+}
+
+/* ----- Caja ----- */
+function vCaja(){
+  const abiertas=db.ventas.filter(v=>!v.cerrada);
+  const por={Efectivo:0,Tarjeta:0,Transferencia:0}; abiertas.forEach(v=>por[v.medio]+=v.total);
+  const total=abiertas.reduce((s,v)=>s+v.total,0);
+  return `<div class="grid" style="grid-template-columns:1fr 1fr">
+  <div class="card"><h2>Turno actual</h2>
+    <table><tr><td>Ventas del turno</td><td class="r">${abiertas.length}</td></tr>
+    ${Object.entries(por).map(([m,v])=>`<tr><td>${m}</td><td class="r">${COP(v)}</td></tr>`).join("")}
+    <tr><td><b>Total vendido</b></td><td class="r"><b>${COP(total)}</b></td></tr></table>
+    <h2 style="margin-top:16px">Arqueo de efectivo</h2>
+    <p class="muted">Efectivo esperado: <b>${COP(por.Efectivo)}</b></p>
+    <div class="row"><input id="contado" type="number" placeholder="Efectivo contado" min="0"><button class="ok" data-act="cerrar" ${abiertas.length?"":"disabled"}>Cerrar caja</button></div>
+  </div>
+  <div class="card"><h2>Cierres anteriores</h2>
+  ${db.cierres.length?`<table><tr><th>Fecha</th><th class="r">Ventas</th><th class="r">Esperado</th><th class="r">Contado</th><th class="r">Diferencia</th></tr>
+  ${db.cierres.slice().reverse().map(c=>`<tr><td>${new Date(c.fecha).toLocaleString("es-CO")}</td><td class="r">${COP(c.total)}</td><td class="r">${COP(c.esperado)}</td><td class="r">${COP(c.contado)}</td><td class="r"><span class="badge ${c.dif===0?"b-ok":"b-bad"}">${COP(c.dif)}</span></td></tr>`).join("")}</table>`:'<p class="muted">Aún no hay cierres.</p>'}</div></div>`;
+}
+
+/* ---------- Modales ---------- */
+function modal(html){const m=document.createElement("div");m.className="modal-bg";m.id="modal";m.innerHTML=`<div class="modal">${html}</div>`;document.body.appendChild(m)}
+function cerrarModal(){const m=$("#modal");if(m)m.remove()}
+
+/* ---------- Eventos ---------- */
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button"); if(!t) return;
+  const d=t.dataset;
+  if(d.nav){vista=d.nav;render();return}
+  if(d.mesa){mesaSel=d.mesa;render();return}
+  if(d.add){ // agregar producto
+    if(!disponibilidad(db,d.add,1+(db.mesas[mesaSel].filter(i=>i.pid===d.add&&!i.enviado).reduce((s,i)=>s+i.qty,0)))){toast("Inventario insuficiente para este producto");return}
+    const it=db.mesas[mesaSel].find(i=>i.pid===d.add&&!i.enviado);
+    if(it) it.qty++; else db.mesas[mesaSel].push({pid:d.add,qty:1,enviado:false});
+    guardar();render();return}
+  if(d.quitar!==undefined){db.mesas[mesaSel].splice(+d.quitar,1);guardar();render();return}
+  if(d.listo){const c=db.comandas.find(c=>c.id==d.listo);c.listo=true;guardar();render();toast("Comanda "+c.id+" lista");return}
+  if(d.conteo){
+    const i=ins(db,d.conteo);
+    modal(`<h2>Conteo físico — ${esc(i.nombre)}</h2><p class="muted">Sistema: ${i.stock} ${i.unidad}</p>
+    <input id="m-val" type="number" min="0" placeholder="Cantidad contada" style="width:100%"><div class="row" style="margin-top:12px;justify-content:flex-end"><button class="sec" data-act="cancel">Cancelar</button><button data-act="okconteo" data-id="${i.id}">Guardar</button></div>`);return}
+  if(d.merma){
+    const i=ins(db,d.merma);
+    modal(`<h2>Registrar merma — ${esc(i.nombre)}</h2>
+    <input id="m-val" type="number" min="1" placeholder="Cantidad (${i.unidad})" style="width:100%;margin-bottom:8px">
+    <select id="m-mot" style="width:100%"><option>Derrame</option><option>Cortesía</option><option>Vencimiento</option><option>Error de preparación</option></select>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="sec" data-act="cancel">Cancelar</button><button data-act="okmerma" data-id="${i.id}">Registrar</button></div>`);return}
+  if(d.oc){
+    const items=sugerencias()[d.oc]; const total=items.reduce((s,x)=>s+x.qty*ins(db,x.ins).costo,0);
+    db.ordenes.push({id:++db.seq.orden,prov:d.oc,items,total,estado:"Pendiente",fecha:new Date().toISOString()});
+    guardar();render();toast("Orden de compra generada");return}
+  if(d.recibir){
+    const o=db.ordenes.find(o=>o.id==d.recibir); o.items.forEach(x=>ins(db,x.ins).stock+=x.qty); o.estado="Recibida";
+    guardar();render();toast("Orden recibida: inventario actualizado");return}
+  switch(d.act){
+    case "login":{
+      const u=db.usuarios.find(u=>u.id===$("#usr").value);
+      if($("#pin").value!=="1234"){toast("PIN incorrecto");return}
+      sesion=u;vista=permisos(u.rol)[0];render();break}
+    case "salir":sesion=null;render();break;
+    case "reset":db=seed();guardar();render();toast("Datos de demostración restablecidos");break;
+    case "cancel":cerrarModal();break;
+    case "enviar":{
+      const items=db.mesas[mesaSel].filter(i=>!i.enviado);
+      if(!items.every(i=>disponibilidad(db,i.pid,i.qty))){toast("Inventario insuficiente");return}
+      descontar(db,items);                                  // consumo de inventario por receta
+      ["Barra","Cocina"].forEach(est=>{
+        const sub=items.filter(i=>prod(db,i.pid).est===est);
+        if(sub.length) db.comandas.push({id:++db.seq.comanda,mesa:mesaSel,est,items:sub.map(i=>({pid:i.pid,qty:i.qty})),listo:false});
+      });
+      items.forEach(i=>i.enviado=true);guardar();render();toast("Comanda enviada a barra/cocina");break}
+    case "cobrar":
+      modal(`<h2>Cobrar — ${mesaSel}</h2><div class="total" style="text-align:left">${COP(db.mesas[mesaSel].reduce((s,i)=>s+prod(db,i.pid).precio*i.qty,0))}</div>
+      <label class="muted">Medio de pago</label><select id="medio" style="width:100%;margin:4px 0 12px"><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option></select>
+      <div class="row" style="justify-content:flex-end"><button class="sec" data-act="cancel">Cancelar</button><button class="ok" data-act="okcobro">Confirmar pago</button></div>`);break;
+    case "okcobro":{
+      const medio=$("#medio").value;
+      registrarVenta(db,mesaSel,db.mesas[mesaSel],medio,sesion.nombre,false);
+      db.mesas[mesaSel]=[];cerrarModal();guardar();render();toast("Venta registrada ("+medio+")");break}
+    case "okconteo":{
+      const v=parseFloat($("#m-val").value); if(isNaN(v)||v<0){toast("Ingrese una cantidad válida");return}
+      const i=ins(db,t.dataset.id), dif=v-i.stock;
+      if(dif!==0) db.mermas.push({fecha:new Date().toISOString(),ins:i.id,qty:dif<0?-dif:0,motivo:"Ajuste por conteo físico ("+(dif>0?"+":"")+dif+")",usuario:sesion.nombre});
+      i.stock=v;cerrarModal();guardar();render();toast("Conteo registrado");break}
+    case "okmerma":{
+      const v=parseFloat($("#m-val").value); if(isNaN(v)||v<=0){toast("Ingrese una cantidad válida");return}
+      const i=ins(db,t.dataset.id); i.stock=Math.max(0,i.stock-v);
+      db.mermas.push({fecha:new Date().toISOString(),ins:i.id,qty:v,motivo:$("#m-mot").value,usuario:sesion.nombre});
+      cerrarModal();guardar();render();toast("Merma registrada");break}
+    case "cerrar":{
+      const ab=db.ventas.filter(v=>!v.cerrada), ef=ab.filter(v=>v.medio==="Efectivo").reduce((s,v)=>s+v.total,0);
+      const c=parseFloat($("#contado").value); if(isNaN(c)||c<0){toast("Ingrese el efectivo contado");return}
+      db.cierres.push({fecha:new Date().toISOString(),total:ab.reduce((s,v)=>s+v.total,0),esperado:ef,contado:c,dif:c-ef,usuario:sesion.nombre});
+      ab.forEach(v=>v.cerrada=true);guardar();render();toast("Caja cerrada");break}
+  }
+});
+guardar();
+render();
+</script>
+</body>
+</html>
